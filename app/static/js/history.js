@@ -316,7 +316,49 @@
     }));
   }
 
+  const chartPointInteraction = window.HistoryChartTooltip.createInteractionState();
+
+  function pointPayload(point) {
+    return {
+      panel: point.closest(".chart-panel"),
+      details: window.HistoryChartTooltip.pointDetails({
+        metric_name: point.dataset.metricName,
+        metric: point.dataset.metric,
+        value: point.dataset.value,
+        unit: point.dataset.unit,
+        measured_at: point.dataset.measuredAt,
+        sensor_id: point.dataset.sensorId,
+        aggregated: point.dataset.aggregated,
+        sample_count: point.dataset.sampleCount
+      })
+    };
+  }
+
+  function hideChartPointTooltips() {
+    $$(".chart-point-tooltip").forEach(tooltip => { tooltip.hidden = true; });
+  }
+
+  function showChartPointTooltip(payload) {
+    if (!payload?.panel?.isConnected) return;
+    hideChartPointTooltips();
+    const tooltip = $(".chart-point-tooltip", payload.panel);
+    if (!tooltip) return;
+    const { details } = payload;
+    $(".chart-tooltip-title", tooltip).textContent = details.aggregated
+      ? `${details.parameter} · aggregated trend point`
+      : details.parameter;
+    $("[data-tooltip-field='value']", tooltip).textContent = details.value;
+    $("[data-tooltip-field='unit']", tooltip).textContent = details.unit;
+    $("[data-tooltip-field='timestamp']", tooltip).textContent = details.timestamp;
+    $("[data-tooltip-field='sensor']", tooltip).textContent = details.sensorId;
+    $(".chart-tooltip-note", tooltip).textContent = details.aggregated
+      ? `Period average from ${details.sampleCount || "an unavailable number of"} recorded samples; this is not an individual sensor reading.`
+      : "Actual stored sensor reading.";
+    tooltip.hidden = false;
+  }
+
   function renderCharts() {
+    chartPointInteraction.dismiss();
     const chartRoot = $("#charts");
     const period = $("#aggregation")?.value || "sample";
     const compareBy = $("#compare-by")?.value || "parameter";
@@ -429,10 +471,11 @@
         const y = top + (1 - (Number(reading.value) - minimum) / (maximum - minimum)) * plotHeight;
         const sensor = state.sensors.find(item => item.id === reading.sensor_id)?.name || "Unassigned sensor";
         const title = `${formatTimestamp(reading.measured_at)} · ${numeric(Number(reading.value))} ${reading.unit} · ${sensor}${reading.aggregated ? ` · average of ${reading.sample_count} actual samples` : ""}`;
+        const pointLabel = `${metric.name}: ${reading.value ?? "Reading unavailable"} ${reading.unit || ""} at ${reading.measured_at || "Timestamp unavailable"}`;
         const visual = showDots
           ? `<circle class="chart-dot" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="3" style="fill:${colors[index % colors.length]}"/>`
           : "";
-        return `<circle class="chart-hit" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="7" fill="transparent"><title>${esc(title)}</title></circle>${visual}`;
+        return `<circle class="chart-hit" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="8" fill="transparent" tabindex="0" role="button" aria-label="${esc(pointLabel)}" data-metric-name="${esc(metric.name)}" data-metric="${esc(reading.metric)}" data-value="${esc(reading.value)}" data-unit="${esc(reading.unit)}" data-measured-at="${esc(reading.measured_at)}" data-sensor-id="${esc(reading.sensor_id)}" data-aggregated="${Boolean(reading.aggregated)}" data-sample-count="${esc(reading.sample_count)}"><title>${esc(title)}</title></circle>${visual}`;
       }).join("");
       const linePaths = [...series.values()].map((points, seriesIndex) => {
         const path = points
@@ -450,7 +493,7 @@
       const sampleLabel = period === "sample"
         ? `${readings.length} actual samples · median interval ${cadence === null ? "not available" : esc(duration(cadence))}${expectedLabel ? ` · configured ${esc(expectedLabel)}` : ""}`
         : `${readings.reduce((count, item) => count + item.sample_count, 0)} actual samples summarized in ${readings.length} non-empty ${period} periods`;
-      return `<div class="chart-panel"><h3 class="chart-title"><span><i class="legend-dot" style="background:${colors[index % colors.length]}"></i>${esc(metric.name)} <small>${esc(metric.code)} · ${esc(metric.unit)} · ${esc(label)}</small></span><small>${sampleLabel}</small></h3><svg class="history-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(metric.name)} stored samples plotted at their actual timestamps">${grid}${gaps.join("")}${linePaths}${dots}<text class="chart-axis" x="${left}" y="${height - 6}">${esc(startLabel)}</text><text class="chart-axis" x="${width - right}" y="${height - 6}" text-anchor="end">${esc(endLabel)}</text></svg></div>`;
+      return `<div class="chart-panel"><h3 class="chart-title"><span><i class="legend-dot" style="background:${colors[index % colors.length]}"></i>${esc(metric.name)} <small>${esc(metric.code)} · ${esc(metric.unit)} · ${esc(label)}</small></span><small>${sampleLabel}</small></h3><div class="chart-point-tooltip" hidden role="status" aria-live="polite"><button class="chart-tooltip-dismiss" type="button" aria-label="Dismiss reading details">×</button><strong class="chart-tooltip-title"></strong><dl class="chart-tooltip-detail"><dt>Value</dt><dd><span data-tooltip-field="value"></span> <span data-tooltip-field="unit"></span></dd><dt>Timestamp</dt><dd data-tooltip-field="timestamp"></dd><dt>Sensor ID</dt><dd data-tooltip-field="sensor"></dd></dl><p class="chart-tooltip-note"></p></div><svg class="history-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(metric.name)} stored samples plotted at their actual timestamps">${grid}${gaps.join("")}${linePaths}${dots}<text class="chart-axis" x="${left}" y="${height - 6}">${esc(startLabel)}</text><text class="chart-axis" x="${width - right}" y="${height - 6}" text-anchor="end">${esc(endLabel)}</text></svg></div>`;
     }).join("");
   }
 
@@ -559,6 +602,44 @@
   $("#table-search").addEventListener("input", () => { state.page = 0; renderTable(); });
   $("#previous-page").addEventListener("click", () => { state.page -= 1; renderTable(); });
   $("#next-page").addEventListener("click", () => { state.page += 1; renderTable(); });
+  const chartRoot = $("#charts");
+  chartRoot.addEventListener("pointerover", event => {
+    if (event.pointerType === "touch") return;
+    const point = event.target.closest?.(".chart-hit");
+    if (point) showChartPointTooltip(chartPointInteraction.hover(pointPayload(point)));
+  });
+  chartRoot.addEventListener("pointerout", event => {
+    if (event.pointerType === "touch") return;
+    const point = event.target.closest?.(".chart-hit");
+    if (!point || (event.relatedTarget && point.contains(event.relatedTarget))) return;
+    const active = chartPointInteraction.leave();
+    if (active) showChartPointTooltip(active);
+    else hideChartPointTooltips();
+  });
+  chartRoot.addEventListener("focusin", event => {
+    const point = event.target.closest?.(".chart-hit");
+    if (point) showChartPointTooltip(chartPointInteraction.hover(pointPayload(point)));
+  });
+  chartRoot.addEventListener("focusout", event => {
+    if (!event.target.closest?.(".chart-hit")) return;
+    const active = chartPointInteraction.leave();
+    if (active) showChartPointTooltip(active);
+    else hideChartPointTooltips();
+  });
+  chartRoot.addEventListener("click", event => {
+    if (event.target.closest?.(".chart-tooltip-dismiss")) {
+      chartPointInteraction.dismiss();
+      hideChartPointTooltips();
+      return;
+    }
+    const point = event.target.closest?.(".chart-hit");
+    if (point) showChartPointTooltip(chartPointInteraction.select(pointPayload(point)));
+  });
+  chartRoot.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !chartPointInteraction.active) return;
+    chartPointInteraction.dismiss();
+    hideChartPointTooltips();
+  });
   $("#zoom-in").addEventListener("click", () => { state.zoom = Math.min(16, state.zoom * 2); renderCharts(); });
   $("#zoom-out").addEventListener("click", () => { state.zoom = Math.max(1, state.zoom / 2); renderCharts(); });
   $("#zoom-reset").addEventListener("click", () => { state.zoom = 1; state.pan = 0; renderCharts(); });
