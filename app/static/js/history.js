@@ -18,7 +18,7 @@
     metrics: [],
     readings: [],
     page: 0,
-    pageSize: 100,
+    pageSize: 10,
     zoom: 1,
     pan: 0,
     requestId: 0,
@@ -150,6 +150,7 @@
 
   async function loadReadings() {
     const requestId = ++state.requestId;
+    state.page = 0;
     if (!state.metrics.length) {
       state.readings = [];
       render();
@@ -457,7 +458,7 @@
     const search = $("#table-search").value.trim().toLocaleLowerCase();
     const selected = new Set(checkedMetrics());
     const intervals = intervalData(state.readings).perReading;
-    return [...state.readings]
+    const rows = [...state.readings]
       .filter(reading => selected.has(reading.metric))
       .filter(reading => {
         if (!search) return true;
@@ -466,15 +467,15 @@
         return [reading.measured_at, room, sensor, reading.metric_name, reading.metric, reading.value, reading.unit, reading.source]
           .join(" ").toLocaleLowerCase().includes(search);
       })
-      .sort((a, b) => Date.parse(b.measured_at) - Date.parse(a.measured_at))
       .map(reading => ({ reading, interval: intervals.get(reading.id) }));
+    return window.HistoryPagination.orderChronologically(rows);
   }
 
   function renderTable() {
     const entries = visibleTableRows();
-    const totalPages = Math.max(1, Math.ceil(entries.length / state.pageSize));
-    state.page = Math.min(state.page, totalPages - 1);
-    const pageRows = entries.slice(state.page * state.pageSize, (state.page + 1) * state.pageSize);
+    const result = window.HistoryPagination.paginate(entries, state.page, state.pageSize);
+    state.page = result.page;
+    const pageRows = result.entries;
     const body = $("#reading-rows");
     body.innerHTML = pageRows.map(({ reading, interval }) => {
       const room = state.rooms.find(item => item.id === reading.room_id)?.name || reading.room;
@@ -482,9 +483,9 @@
       return `<tr><td>${esc(formatTimestamp(reading.measured_at))}</td><td><time datetime="${esc(reading.measured_at)}">${esc(reading.measured_at)}</time></td><td>${esc($("#household").selectedOptions[0]?.textContent || "")}</td><td>${esc(room)}</td><td>${esc(sensor)}</td><td>${esc(reading.metric_name)} <small>(${esc(reading.metric)})</small></td><td class="numeric">${esc(reading.value)}</td><td>${esc(reading.unit)}</td><td>${interval === undefined ? "—" : esc(duration(interval))}</td><td>${esc(reading.source)}</td></tr>`;
     }).join("") || '<tr><td class="table-empty" colspan="10">No stored readings match these filters.</td></tr>';
     $("#table-count").textContent = `${entries.length.toLocaleString()} matching readings`;
-    $("#page-indicator").textContent = `Page ${state.page + 1} of ${totalPages}`;
+    $("#page-indicator").textContent = `Page ${state.page + 1} of ${result.totalPages}`;
     $("#previous-page").disabled = state.page === 0;
-    $("#next-page").disabled = state.page + 1 >= totalPages;
+    $("#next-page").disabled = state.page + 1 >= result.totalPages;
   }
 
   function render() {
