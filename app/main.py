@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from app.config import Config
 from app.db import get_session, init_db
+from app.routers.ai import ai
 from app.routers.alerts import alerts
 from app.routers.audit import audit
 from app.routers.auth import auth
@@ -93,6 +94,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         demo,
         alerts,
         uploads,
+        ai,
     ):
         app.register_blueprint(blueprint)
 
