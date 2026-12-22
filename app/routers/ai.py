@@ -1,13 +1,12 @@
 import json
-import os
 
-import requests
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, jsonify, request
 
 from app.db import get_session
 from app.repositories.alerts import list_latest_readings
 from app.security.rate_limit import allow_persistent
 from app.security.sessions import require_home_role, require_user
+from app.services.ollama import OllamaUnavailable, chat
 
 ai = Blueprint("ai", __name__)
 
@@ -54,26 +53,11 @@ def ask(home_id: str):
     if not readings:
         return jsonify(answer="There are no readings for this home yet.", warnings=warnings)
 
-    api_key = os.getenv("OLLAMA_API_KEY")
     try:
-        response = requests.post(
-            f"{os.getenv('OLLAMA_URL', 'http://localhost:11434')}/api/chat",
-            headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
-            json={
-                "model": os.getenv("OLLAMA_MODEL", "llama3.2:3b"),
-                "stream": False,
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {
-                        "role": "user",
-                        "content": f"Readings: {json.dumps(readings, default=str)}\n\nQuestion: {question}",
-                    },
-                ],
-            },
-            timeout=120,
+        answer = chat(
+            SYSTEM_PROMPT,
+            f"Readings: {json.dumps(readings, default=str)}\n\nQuestion: {question}",
         )
-        response.raise_for_status()
-        return jsonify(answer=response.json()["message"]["content"], warnings=warnings)
-    except (requests.RequestException, KeyError, ValueError) as error:
-        current_app.logger.warning("Ollama request failed: %s", error)
+    except OllamaUnavailable:
         return jsonify(error="AI assistant is unavailable", warnings=warnings), 503
+    return jsonify(answer=answer, warnings=warnings)

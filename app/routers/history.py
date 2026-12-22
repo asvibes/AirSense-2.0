@@ -152,9 +152,14 @@ def history_options(home_id: str):
 @require_user()
 def prediction_data(home_id: str):
     require_home_role(home_id, "owner", "member")
+    return build_prediction(home_id, request.args)
+
+
+def build_prediction(home_id: str, args):
+    """Validated forecasting pipeline. Callers must check membership first."""
     try:
-        room_id = _validated_room(home_id, request.args.get("room_id"))
-        sensor_id = _validated_sensor(home_id, room_id, request.args.get("sensor_id"))
+        room_id = _validated_room(home_id, args.get("room_id"))
+        sensor_id = _validated_sensor(home_id, room_id, args.get("sensor_id"))
     except ValueError as error:
         return jsonify(error=str(error)), 400
 
@@ -167,7 +172,7 @@ def prediction_data(home_id: str):
         and (room_id is None or item.get("room_id") == room_id)
         and (sensor_id is None or item.get("sensor_id") == sensor_id)
     ]
-    metric_code = request.args.get("metric")
+    metric_code = args.get("metric")
     if not metric_code:
         return jsonify(
             models=[
@@ -220,7 +225,7 @@ def prediction_data(home_id: str):
         )
 
     try:
-        horizon_minutes = int(request.args.get("horizon_minutes", "60"))
+        horizon_minutes = int(args.get("horizon_minutes", "60"))
     except ValueError:
         return jsonify(error="horizon_minutes must be an integer."), 400
     if horizon_minutes < 1 or horizon_minutes > MAX_FORECAST_SECONDS // 60:
