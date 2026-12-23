@@ -5,7 +5,8 @@ from sqlalchemy import select
 
 from app.db import get_session
 from app.main import create_app
-from app.ml.forecasting import evaluate_and_fit, save_models
+from app.ml.forecasting import save_models
+from app.ml.pipeline import evaluate_series
 from app.models.reading import Reading
 
 
@@ -31,7 +32,11 @@ def train() -> list[dict]:
 
         models = []
         for (home_id, room_id, sensor_id, metric_code), samples in groups.items():
-            result = evaluate_and_fit(samples)
+            result = evaluate_series(samples)
+            print(f"{metric_code} (sensor {sensor_id}): "
+                  + ("validated" if result["available"] else result["reason"]))
+            for name, message in result.get("errors", {}).items():
+                print(f"  {name}: {message}")
             models.append(
                 {
                     "home_id": home_id,
