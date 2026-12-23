@@ -55,11 +55,14 @@
       return;
     }
     const horizons = [
+      { minutes: 15, label: "Next 15 minutes" },
       { minutes: 60, label: "Next 1 hour" },
       { minutes: 360, label: "Next 6 hours" },
       { minutes: 1440, label: "Next 24 hours" }
     ].filter(option =>
-      matching.some(model => Number(model.tested_horizon_seconds) >= option.minutes * 60)
+      matching.some(model => model.horizons
+        ? model.horizons.includes(option.minutes)
+        : Number(model.tested_horizon_seconds) >= option.minutes * 60)
     );
     select.innerHTML = horizons.length
       ? horizons.map(option => `<option value="${option.minutes / 60}">${option.label}</option>`).join("")
@@ -110,7 +113,7 @@
   }
 
   function updatePerformance(metrics) {
-    const trend = metrics?.trend;
+    const trend = metrics?.selected || metrics?.trend;
     const baseline = metrics?.persistence;
     const format = value => Number.isFinite(Number(value)) ? Number(value).toPrecision(4) : "Not available";
     $("#metric-mae").textContent = trend ? format(trend.mae) : "—";
@@ -121,10 +124,10 @@
       return;
     }
     const maximum = Math.max(Number(trend.mae), Number(baseline.mae), Number.EPSILON);
-    $("#performance-chart").innerHTML = [
-      ["Trend model MAE", Number(trend.mae)],
-      ["Persistence MAE", Number(baseline.mae)]
-    ].map(([label, value]) => `<div class="performance-row"><span>${label}</span><div class="performance-track"><i style="width:${Math.max(1, value / maximum * 100)}%"></i></div><b>${format(value)}</b></div>`).join("");
+    const compared = metrics.all ? Object.entries(metrics.all) : [["Trend model", trend]];
+    const rows = [...compared, ["Persistence", baseline]].map(([name, m]) => [`${name} MAE`, Number(m.mae)]);
+    const largest = Math.max(maximum, ...rows.map(row => row[1]));
+    $("#performance-chart").innerHTML = rows.map(([label, value]) => `<div class="performance-row"><span>${esc(label)}</span><div class="performance-track"><i style="width:${Math.max(1, value / largest * 100)}%"></i></div><b>${format(value)}</b></div>`).join("");
   }
 
   function renderChart(actual, forecast) {
@@ -172,14 +175,15 @@
     ).join("");
     const upper = forecastPoints.map(item => `${x(item.time).toFixed(2)},${y(Number(item.upper)).toFixed(2)}`);
     const lower = [...forecastPoints].reverse().map(item => `${x(item.time).toFixed(2)},${y(Number(item.lower)).toFixed(2)}`);
-    const band = forecastPoints.length ? `<polygon class="interval-band" points="${[...upper, ...lower].join(" ")}"/>` : "";
+    const hasInterval = forecastPoints.length && forecastPoints.every(item => item.lower != null);
+    const band = hasInterval ? `<polygon class="interval-band" points="${[...upper, ...lower].join(" ")}"/>` : "";
     $("#chart-wrap").innerHTML = `<svg class="prediction-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Actual readings and validated sensor forecast">${grid}${band}${actualLine ? `<path class="actual-line" d="${actualLine}"/>` : ""}${forecastLine ? `<path class="forecast-line" d="${forecastLine}"/>` : ""}${actualDots}${forecastDots}<text class="chart-label" x="${left}" y="${height - 10}">${esc(new Date(minTime).toLocaleString())}</text><text class="chart-label" x="${width - right}" y="${height - 10}" text-anchor="end">${esc(new Date(maxTime).toLocaleString())}</text></svg>`;
   }
 
   function renderRows(actual, forecast) {
     const rows = [
       ...actual.map(item => ({ ...item, kind: "Actual", interval: "—" })),
-      ...forecast.map(item => ({ ...item, kind: "Forecast", interval: `${Number(item.lower).toPrecision(4)} – ${Number(item.upper).toPrecision(4)}`, source: "Model estimate" }))
+      ...forecast.map(item => ({ ...item, kind: "Forecast", interval: item.lower == null ? "not shown" : `${Number(item.lower).toPrecision(4)} – ${Number(item.upper).toPrecision(4)}`, source: "Model estimate" }))
     ].sort((a, b) => Date.parse(a.measured_at) - Date.parse(b.measured_at));
     $("#forecast-rows").innerHTML = rows.map(item =>
       `<tr><td>${esc(item.kind)}</td><td><time datetime="${esc(item.measured_at)}">${esc(new Date(item.measured_at).toLocaleString())}</time></td><td class="numeric">${esc(item.value)}</td><td>${esc(item.unit || activeUnit)}${item.kind === "Forecast" ? ` · 90% interval ${esc(item.interval)}` : ""}</td><td>${esc(item.source)}</td></tr>`
@@ -200,6 +204,8 @@
       });
       const result = await api(`${homePath()}/predictions?${params}`);
       updatePerformance(result.metrics);
+      $("#model-name").textContent = result.model_name
+        ? `Selected on validation data: ${result.model_name}. Scores below are from the test data.` : "";
       if (!result.available) {
         setStatus("Forecast unavailable", result.reason || "No validated forecast is available for this selection.");
         renderChart(result.actual || [], []);
@@ -211,7 +217,7 @@
       const horizonHours = result.horizon_seconds / 3600;
       setStatus(
         "Validated forecast",
-        `${label} · next ${horizonHours} hour${horizonHours === 1 ? "" : "s"} · ${result.sample_count} real training readings. Test metrics use a later chronological holdout. Forecasts are estimates, not measurements.`,
+        `${label} · ${result.model_name || "Trend model"} · next ${horizonHours} hour${horizonHours === 1 ? "" : "s"} from the last training reading · ${result.sample_count} time steps. Test metrics use a later chronological holdout. Forecasts are estimates, not measurements.`,
         "available"
       );
       $("#chart-hint").textContent = `${result.actual.length} actual stored values and ${result.forecast.length} forecast points. Shaded area is a holdout-residual interval; no interpolated actual readings are added.`;
