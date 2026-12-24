@@ -302,26 +302,33 @@ def parse_environmental_csv(
             for header in sorted(unknown_value_columns)
         ]
         for item in unsupported_columns:
-            review_columns.append(
-                item.copy()
-            )
+            review_columns.append(item.copy())
+
         counts = Counter(
-            (str(reading["metric"]), str(reading["measured_at"]))
+            (
+                str(reading["room"]),
+                str(reading["metric"]),
+                str(reading["measured_at"]),
+            )
             for reading in parsed_rows
         )
         duplicate_keys = {key for key, count in counts.items() if count > 1}
         duplicate_readings = [
             {"metric": code, "measured_at": measured_at}
-            for code, measured_at in sorted(duplicate_keys)
+            for _room, code, measured_at in sorted(duplicate_keys)
         ]
         if duplicate_keys:
             parsed_rows = [
                 reading
                 for reading in parsed_rows
-                if (str(reading["metric"]), str(reading["measured_at"]))
-                not in duplicate_keys
+                if (
+                    str(reading["room"]),
+                    str(reading["metric"]),
+                    str(reading["measured_at"]),
+                ) not in duplicate_keys
             ]
             skipped_rows += sum(counts[key] for key in duplicate_keys)
+
 
         parameters: dict[str, dict[str, object]] = {}
         for reading in parsed_rows:
