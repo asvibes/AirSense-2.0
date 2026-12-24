@@ -62,6 +62,12 @@ def _history(readings: list[dict]) -> dict:
     }
 
 
+def _history_count(readings: list[dict]) -> dict:
+    if not readings:
+        return _history(readings)
+    return {"note": "Measured readings exist and are shown on the page. They are not forecasts."}
+
+
 @forecast_ai.post("/api/homes/<home_id>/ai/forecast")
 @require_user()
 def ask_forecast(home_id: str):
@@ -102,8 +108,11 @@ def ask_forecast(home_id: str):
                 "sensor": "selected sensor" if args["sensor_id"] else "all sensors",
                 "horizon_minutes": int(args["horizon_minutes"]) if validated else None,
             },
-            "history": _history(prediction.get("actual") or []),
-            "metrics": prediction.get("metrics") or "not available",
+            # Without a validated forecast, send no reading or score values,
+            # so the number guard rejects any that the model presents.
+            "history": _history(prediction.get("actual") or []) if validated
+            else _history_count(prediction.get("actual") or []),
+            "metrics": (prediction.get("metrics") if validated else None) or "not available",
             "forecast": {
                 "validated": validated,
                 "reason": prediction.get("reason"),

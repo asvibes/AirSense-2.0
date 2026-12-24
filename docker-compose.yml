@@ -1,4 +1,42 @@
+x-app-env: &app-env
+  DATABASE_URL: sqlite:////app/instance/airsense.sqlite3
+  PRIVATE_UPLOAD_FOLDER: /app/instance/private_uploads
+
 services:
+  app:
+    build:
+      context: .
+      target: web
+    image: airsense-web
+    env_file: .env
+    environment:
+      <<: *app-env
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: qwen2.5:0.5b
+    ports:
+      - "192.168.56.101:8000:8000"
+    volumes:
+      - app_data:/app/instance
+    depends_on:
+      - ollama
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  trainer:
+    build:
+      context: .
+      target: trainer
+    image: airsense-trainer
+    profiles: ["tools"]
+    environment: *app-env
+    volumes:
+      - app_data:/app/instance
+
   ollama:
     image: ollama/ollama
     container_name: airsense-ollama
@@ -9,4 +47,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  app_data:
   ollama_data:

@@ -202,6 +202,8 @@
         metric: $("#metric").value,
         horizon_minutes: String(Number($("#horizon").value) * 60)
       });
+      // With no passing horizon, omit the field so the server can explain why.
+      if (!$("#horizon").value) params.delete("horizon_minutes");
       const result = await api(`${homePath()}/predictions?${params}`);
       updatePerformance(result.metrics);
       $("#model-name").textContent = result.model_name
@@ -247,15 +249,11 @@
     await reloadChoices(false);
   });
   $("#room").addEventListener("change", async () => {
-    const previous = $("#metric").value;
     $("#sensor").value = "";
-    await reloadChoices(false);
-    if (previous) $("#metric").value = previous;
+    await reloadChoices();
   });
   $("#sensor").addEventListener("change", async () => {
-    const previous = $("#metric").value;
-    await reloadChoices(false);
-    if (previous) $("#metric").value = previous;
+    await reloadChoices();
   });
   $("#metric").addEventListener("change", async () => {
     updateHorizonOptions($("#metric").value);
