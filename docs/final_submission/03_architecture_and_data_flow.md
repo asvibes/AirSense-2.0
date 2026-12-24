@@ -44,7 +44,7 @@ The implemented design is a modular monolith rather than a set of independently 
 6. Reading/alert changes are persisted transactionally. A duplicate key or invalid request is returned as an error rather than reported as success.
 7. Authorized users retrieve room/dashboard/history data through home-scoped APIs.
 
-The simulator path is restricted to an authenticated home owner and records source `simulated`. The dataset replay path parses a CSV, limits the file to 16 MB and a replay to at most 1,000 rows, validates records, and stores them with source `dataset`. Dataset values are historical records and do not create live alerts through the shared batch path.
+The simulator path is restricted to an authenticated home owner and records source `simulated`. The dataset replay path streams a CSV up to 50 MB, defaults to 250 rows, and allows up to 10,000 rows by default (configurable between 1 and 10,000), with a hard cap of 50,000 supported readings across measurement columns. It validates records and stores them with source `dataset`; responses indicate when the selected row limit left additional rows unread. Dataset values are historical records and do not create live alerts through the shared batch path.
 
 ## Alert and history flow
 

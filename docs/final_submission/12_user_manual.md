@@ -54,7 +54,7 @@ Use the owner-only demo/simulator action to select a room and either a supported
 1. Select the destination room and a CSV/TXT file with a timestamp column.
 2. Ensure timestamp values are parseable; timezone-naive dataset timestamps are treated as UTC by the parser.
 3. Include recognized metric columns with explicit supported units unless the file matches the documented DALTON schema.
-4. Choose a row limit between 1 and 1,000. Files larger than 16 MB are rejected.
+4. Choose a row limit between 1 and 10,000 by default (the configured maximum can be set between 1 and 10,000). Files larger than 50 MB are rejected, and imports are capped at 50,000 supported readings across all measurement columns; the import status reports when the chosen row limit leaves additional rows unprocessed.
 5. Review the parser's accepted/rejected/duplicate information before interpreting the data.
 6. Timestamp shifting, when selected, moves the latest sample to the current time while preserving relative spacing.
 

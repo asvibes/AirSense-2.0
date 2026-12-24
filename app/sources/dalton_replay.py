@@ -96,12 +96,19 @@ def parse_environmental_csv(
     room_name: str | None = None,
     limit: int | None = None,
     valid_only: bool = True,
+    max_readings: int | None = None,
     phase_timings: dict[str, float] | None = None,
 ) -> dict[str, object]:
     if limit is not None and (
         isinstance(limit, bool) or not isinstance(limit, int) or limit < 1
     ):
         raise ValueError("limit must be a positive integer.")
+    if max_readings is not None and (
+        isinstance(max_readings, bool)
+        or not isinstance(max_readings, int)
+        or max_readings < 1
+    ):
+        raise ValueError("max_readings must be a positive integer.")
 
     handle, should_close = _open_csv(csv_source)
     try:
@@ -222,9 +229,11 @@ def parse_environmental_csv(
         parsed_rows: list[dict[str, object]] = []
         skipped_rows = 0
         rows_seen = 0
+        rows_truncated = False
         normalization_started = perf_counter()
         for row in reader:
             if limit is not None and rows_seen >= limit:
+                rows_truncated = True
                 break
             rows_seen += 1
             raw_timestamp = row.get(time_columns[0])
@@ -270,6 +279,10 @@ def parse_environmental_csv(
                 if value_range and not value_range[0] <= normalized_value <= value_range[1]:
                     continue
                 location = str(row.get(location_column) or "").strip() if location_column else ""
+                if max_readings is not None and len(parsed_rows) >= max_readings:
+                    raise ValueError(
+                        f"Dataset exceeds the {max_readings}-reading replay limit."
+                    )
                 parsed_rows.append(
                     {
                         "room": (room_name or location or "Dataset room").strip(),
@@ -351,6 +364,7 @@ def parse_environmental_csv(
             "unsupported_columns": unsupported_columns,
             "duplicate_readings": duplicate_readings,
             "rows_seen": rows_seen,
+            "rows_truncated": rows_truncated,
             "rows_skipped": skipped_rows,
         }
     finally:
