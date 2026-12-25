@@ -112,7 +112,8 @@ def ask_forecast(home_id: str):
             # so the number guard rejects any that the model presents.
             "history": _history(prediction.get("actual") or []) if validated
             else _history_count(prediction.get("actual") or []),
-            "metrics": (prediction.get("metrics") if validated else None) or "not available",
+            "metrics": (prediction.get("metrics") if validated else None)
+            or "not shared with the assistant; see Model performance on the page if shown",
             "forecast": {
                 "validated": validated,
                 "reason": prediction.get("reason"),
