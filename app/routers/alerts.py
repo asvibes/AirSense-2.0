@@ -98,6 +98,8 @@ def alerts_page():
             ],
         },
         api_token_required=current_app.config["REQUIRE_API_TOKEN"],
+        max_csv_upload_bytes=current_app.config["MAX_CSV_UPLOAD_BYTES"],
+        max_demo_replay_rows=current_app.config["MAX_DEMO_REPLAY_ROWS"],
         current_user=user,
         homes=home_rows,
         active_home=selected,

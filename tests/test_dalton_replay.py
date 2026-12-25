@@ -99,6 +99,147 @@ class DaltonReplayTests(AirSenseTestCase):
             content_type="multipart/form-data",
         )
         self.assertEqual(response.status_code, 400)
+
+    @staticmethod
+    def _large_csv_file(file_size):
+        unknown_columns = 512
+        headers = ["ts", "CO2 (ppm)"] + [
+            f"valid_metadata_{index}" for index in range(unknown_columns)
+        ]
+        header = (",".join(headers) + "\n").encode()
+        data_prefix = b"2023-01-01T00:00:00Z,500,"
+        required_size = len(header) + len(data_prefix) + unknown_columns - 1 + 1
+        field_size, extra_bytes = divmod(file_size - required_size, unknown_columns)
+        assert 0 <= field_size < 131072
+
+        csv_file = BytesIO()
+        csv_file.write(header)
+        csv_file.write(data_prefix)
+        common_field = b"x" * field_size
+        longer_field = b"x" * (field_size + 1)
+        for index in range(unknown_columns):
+            if index:
+                csv_file.write(b",")
+            csv_file.write(longer_field if index < extra_bytes else common_field)
+        csv_file.write(b"\n")
+        assert csv_file.tell() == file_size
+        csv_file.seek(0)
+        return csv_file
+
+    def test_replay_accepts_csv_at_50_mib_limit(self):
+        room = self.create_room("Maximum upload room")
+        response = self.client.post(
+            f"/api/homes/{self.home_id}/demo/replay",
+            data={
+                "room_id": room["id"],
+                "limit": "10",
+                "csv_file": (
+                    self._large_csv_file(50 * 1024 * 1024),
+                    "maximum.csv",
+                ),
+            },
+            headers={"X-CSRF-Token": self.csrf},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 201, response.get_json())
+        self.assertEqual(response.get_json()["imported"], 1)
+        self.assertFalse(response.get_json()["rows_truncated"])
+
+    def test_replay_rejects_csv_above_50_mib_limit(self):
+        room = self.create_room("Oversized upload room")
+        response = self.client.post(
+            f"/api/homes/{self.home_id}/demo/replay",
+            data={
+                "room_id": room["id"],
+                "limit": "10",
+                "csv_file": (
+                    self._large_csv_file(50 * 1024 * 1024 + 1),
+                    "oversized.csv",
+                ),
+            },
+            headers={"X-CSRF-Token": self.csrf},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 400, response.get_json())
+        self.assertIn("50 MB or smaller", response.get_json()["error"])
+
+    def test_replay_rejects_invalid_row_limits(self):
+        room = self.create_room("Invalid limit room")
+        for limit in ("0", "-1", "1.5", "10001", "not-a-number"):
+            with self.subTest(limit=limit):
+                response = self.client.post(
+                    f"/api/homes/{self.home_id}/demo/replay",
+                    data={
+                        "room_id": room["id"],
+                        "limit": limit,
+                        "csv_file": (
+                            BytesIO(b"ts,CO2 (ppm)\n2023-01-01T00:00:00Z,500\n"),
+                            "data.csv",
+                        ),
+                    },
+                    headers={"X-CSRF-Token": self.csrf},
+                    content_type="multipart/form-data",
+                )
+                self.assertEqual(response.status_code, 400, response.get_json())
+
+    def test_replay_bounds_total_measurements_before_ingestion(self):
+        room = self.create_room("Reading ceiling room")
+        self.app.config["MAX_DEMO_REPLAY_READINGS"] = 1
+        response = self.client.post(
+            f"/api/homes/{self.home_id}/demo/replay",
+            data={
+                "room_id": room["id"],
+                "limit": "10",
+                "csv_file": (
+                    BytesIO(
+                        b"ts,CO2 (ppm)\n"
+                        b"2023-01-01T00:00:00Z,500\n"
+                        b"2023-01-01T00:00:01Z,501\n"
+                    ),
+                    "wide.csv",
+                ),
+            },
+            headers={"X-CSRF-Token": self.csrf},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 400, response.get_json())
+        self.assertIn("1-reading replay limit", response.get_json()["error"])
+
+    def test_demo_lab_renders_configured_csv_and_row_limits(self):
+        self.app.config["MAX_DEMO_REPLAY_ROWS"] = 4321
+        response = self.client.get("/alerts")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            b'data-max-bytes="52428800"',
+            response.data,
+        )
+        self.assertIn(b'id="dalton-limit" type="number" min="1" max="4321"', response.data)
+
+    def test_replay_imports_more_than_one_thousand_rows(self):
+        room = self.create_room("Large row count room")
+        csv_content = "ts,CO2 (ppm)\n" + "".join(
+            f"2023-01-01T00:{index // 60:02d}:{index % 60:02d}Z,500\n"
+            for index in range(1101)
+        )
+        response = self.client.post(
+            f"/api/homes/{self.home_id}/demo/replay",
+            data={
+                "room_id": room["id"],
+                "limit": "1101",
+                "csv_file": (BytesIO(csv_content.encode()), "historical.csv"),
+            },
+            headers={"X-CSRF-Token": self.csrf},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 201, response.get_json())
+        self.assertEqual(response.get_json()["imported"], 1101)
+        self.assertEqual(response.get_json()["rows_seen"], 1101)
+        self.assertFalse(response.get_json()["rows_truncated"])
     def test_dalton_processed_csv_imports_documented_parameters_and_timestamps(self):
         room = self.create_room("Study Desk")
         csv_content = (
@@ -341,6 +482,7 @@ class DaltonReplayTests(AirSenseTestCase):
 
         self.assertEqual(response.status_code, 201, response.get_json())
         self.assertEqual(response.get_json()["imported"], 2)
+        self.assertTrue(response.get_json()["rows_truncated"])
         self.assertEqual(response.get_json()["source"], "dalton_replay")
         self.assertFalse(response.get_json()["timestamps_shifted"])
         self.assertEqual(response.get_json()["source_file"], "replay.csv")

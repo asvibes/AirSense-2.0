@@ -830,12 +830,14 @@
     if (!room) throw new Error("Add a room before replaying DALTON data.");
     const csvFile = $("#dalton-csv-file").files[0];
     if (!csvFile) throw new Error("Choose a DALTON CSV file before replaying.");
-    if (csvFile.size > 16 * 1024 * 1024) {
-      throw new Error("Choose a DALTON CSV smaller than 16 MB.");
+    const maxUploadBytes = Number($("#dalton-csv-file").dataset.maxBytes);
+    if (csvFile.size > maxUploadBytes) {
+      throw new Error(`Choose a DALTON CSV no larger than ${Math.floor(maxUploadBytes / (1024 * 1024))} MB.`);
     }
     const limit = Number($("#dalton-limit").value || 250);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
-      throw new Error("Choose a sample limit between 1 and 1000.");
+    const maxRows = Number($("#dalton-limit").max);
+    if (!Number.isInteger(limit) || limit < 1 || limit > maxRows) {
+      throw new Error(`Choose a sample limit between 1 and ${maxRows}.`);
     }
     const data = new FormData();
     data.set("room_id", room.id);
@@ -851,7 +853,10 @@
     const timestampMessage = result.timestamps_shifted
       ? " Timeline shifted so the newest sample appears recent."
       : " Original dataset timestamps kept.";
-    showMessage(`Imported ${result.imported} DALTON reading${result.imported === 1 ? "" : "s"} from ${result.source_file}.${timestampMessage}`);
+    const rowLimitMessage = result.rows_truncated
+      ? ` Only the first ${limit} rows were processed; increase the row limit to import more.`
+      : "";
+    showMessage(`Imported ${result.imported} DALTON reading${result.imported === 1 ? "" : "s"} from ${result.source_file}.${timestampMessage}${rowLimitMessage}`);
   }
 
   async function initRedesignedDashboard() {
@@ -1409,9 +1414,13 @@
         const limit = Number($("#dalton-limit").value || 250);
         if (!roomId) throw new Error("Add a room before replaying DALTON data.");
         if (!file) throw new Error("Choose a DALTON CSV file before replaying.");
-        if (file.size > 16 * 1024 * 1024) throw new Error("Choose a DALTON CSV smaller than 16 MB.");
-        if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
-          throw new Error("Choose a sample limit between 1 and 1000.");
+        const maxUploadBytes = Number($("#dalton-csv-file").dataset.maxBytes);
+        if (file.size > maxUploadBytes) {
+          throw new Error(`Choose a DALTON CSV no larger than ${Math.floor(maxUploadBytes / (1024 * 1024))} MB.`);
+        }
+        const maxRows = Number($("#dalton-limit").max);
+        if (!Number.isInteger(limit) || limit < 1 || limit > maxRows) {
+          throw new Error(`Choose a sample limit between 1 and ${maxRows}.`);
         }
         const data = new FormData();
         data.set("room_id", roomId);
@@ -1437,9 +1446,12 @@
             const duplicateMessage = duplicates
               ? ` ${duplicates} duplicate measurement${duplicates === 1 ? "" : "s"} were skipped.`
               : "";
+            const rowLimitMessage = details.rows_truncated
+              ? ` Only the first ${limit} rows were processed; increase the row limit to import more.`
+              : "";
             const detailMessage = error.status === 429 ? message : (details.error || message);
             $("#dataset-import-status").textContent =
-              `${detailMessage}${duplicateMessage}${review ? ` Review columns: ${review}.` : ""}${unsupported ? ` Unsupported columns: ${unsupported}.` : ""}`;
+              `${detailMessage}${duplicateMessage}${rowLimitMessage}${review ? ` Review columns: ${review}.` : ""}${unsupported ? ` Unsupported columns: ${unsupported}.` : ""}`;
           } else {
             $("#dataset-import-status").textContent = message;
           }
@@ -1461,9 +1473,12 @@
         const duplicates = result.duplicate_readings.length
           ? ` ${result.duplicate_readings.length} duplicate measurement${result.duplicate_readings.length === 1 ? "" : "s"} were skipped.`
           : "";
+        const rowLimitMessage = result.rows_truncated
+          ? ` Only the first ${limit} rows were processed; increase the row limit to import more.`
+          : "";
         const summary = result.imported
-          ? `Imported ${result.imported} reading${result.imported === 1 ? "" : "s"} from ${result.source_file}${importedParameters ? ` · ${importedParameters}` : ""}.${timestampMessage}${duplicates}${review}${unsupported}`
-          : `No readings imported from ${result.source_file}; the file contains no recognized data.${duplicates}${review}${unsupported}`;
+          ? `Imported ${result.imported} reading${result.imported === 1 ? "" : "s"} from ${result.source_file}${importedParameters ? ` · ${importedParameters}` : ""}.${timestampMessage}${duplicates}${rowLimitMessage}${review}${unsupported}`
+          : `No readings imported from ${result.source_file}; the file contains no recognized data.${duplicates}${rowLimitMessage}${review}${unsupported}`;
         $("#dataset-import-status").textContent = summary;
         notify(summary);
       } finally {

@@ -24,6 +24,7 @@ from app.models.reading import Reading
 from app.models.room import Room
 from app.models.sensor import Sensor
 from app.ml.forecasting import MAX_FORECAST_SECONDS, load_saved_models, predict
+from app.ml.pipeline import saved_result
 from app.security.sessions import (
     current_user,
     list_user_homes,
@@ -185,6 +186,8 @@ def build_prediction(home_id: str, args):
                     "sample_count": item.get("sample_count", 0),
                     "tested_horizon_seconds": item.get("tested_horizon_seconds", 0),
                     "metrics": item.get("metrics"),
+                    "horizons": [int(m) for m, h in item.get("horizons", {}).items() if h["passed"]]
+                    if "horizons" in item else None,
                 }
                 for item in candidates
             ]
@@ -213,6 +216,18 @@ def build_prediction(home_id: str, args):
             reason="No trained forecasting result exists for this household, room, sensor, and parameter.",
             actual=actual,
             forecast=[],
+        )
+    if candidate.get("pipeline") == "ml-v1":
+        try:
+            minutes = int(args.get("horizon_minutes") or "60")
+        except ValueError:
+            return jsonify(error="horizon_minutes must be an integer."), 400
+        if not 1 <= minutes <= MAX_FORECAST_SECONDS // 60:
+            return jsonify(error="horizon_minutes must be between 1 and 1440."), 400
+        saved = saved_result(candidate, minutes, now)
+        return jsonify(
+            {"forecast": [], **saved, "metric": metric_code, "actual": actual,
+             "sample_count": candidate.get("sample_count", 0)}
         )
     if not candidate.get("available") or not candidate.get("model"):
         return jsonify(
@@ -254,6 +269,21 @@ def build_prediction(home_id: str, args):
             actual=[],
             forecast=[],
         )
+    if candidate.get("pipeline") == "ml-v1":
+        saved = saved_result(candidate, horizon_minutes, now)
+        if not saved.get("available"):
+            return jsonify(
+                available=False,
+                reason=saved.get("reason", "No valid saved forecast is available."),
+                sample_count=candidate.get("sample_count", 0),
+                metrics=saved.get("metrics", candidate.get("metrics")),
+                actual=actual,
+                forecast=[],
+            )
+        forecast = saved["forecast"]
+    else:
+        forecast = predict(candidate["model"], now, horizon_seconds)
+
     return jsonify(
         available=True,
         metric=metric_code,
@@ -262,9 +292,14 @@ def build_prediction(home_id: str, args):
         sample_count=candidate.get("sample_count"),
         tested_horizon_seconds=tested_horizon,
         horizon_seconds=horizon_seconds,
-        metrics=candidate.get("metrics"),
+        metrics=saved.get("metrics", candidate.get("metrics"))
+        if candidate.get("pipeline") == "ml-v1"
+        else candidate.get("metrics"),
         actual=actual,
-        forecast=predict(candidate["model"], now, horizon_seconds),
+        forecast=forecast,
+        model_name=saved.get("model_name") if candidate.get("pipeline") == "ml-v1" else None,
+        test_windows=saved.get("test_windows") if candidate.get("pipeline") == "ml-v1" else None,
+        interval_coverage=saved.get("interval_coverage") if candidate.get("pipeline") == "ml-v1" else None,
     )
 
 
@@ -433,7 +468,7 @@ def _validated_sensor(home_id: str, room_id: str | None, sensor_id: str | None):
         )
         if sensor is None or (room_id and sensor.room_id != room_id):
             raise ValueError("sensor_id was not found for the selected household and room.")
-    return sensor_id
+    return sensor_id or None
 
 
 def _query(

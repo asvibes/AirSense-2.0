@@ -31,6 +31,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         app.config.update(test_config)
     if app.config.get("MAX_LIVE_READING_AGE_SECONDS") is None:
         app.config["MAX_LIVE_READING_AGE_SECONDS"] = 24 * 60 * 60
+    max_demo_replay_rows = app.config["MAX_DEMO_REPLAY_ROWS"]
+    if (
+        isinstance(max_demo_replay_rows, bool)
+        or not isinstance(max_demo_replay_rows, int)
+        or not 1 <= max_demo_replay_rows <= 10_000
+    ):
+        raise RuntimeError("MAX_DEMO_REPLAY_ROWS must be between 1 and 10000.")
     if app.config.get("TESTING") and "EMAIL_VERIFICATION_REQUIRED" not in (test_config or {}):
         app.config["EMAIL_VERIFICATION_REQUIRED"] = False
     if app.config["APP_ENV"] == "production":

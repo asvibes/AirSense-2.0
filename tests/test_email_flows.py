@@ -1,6 +1,7 @@
 import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
+from urllib import response
 
 from sqlalchemy import select
 
@@ -64,6 +65,7 @@ class EmailFlowTests(AirSenseTestCase):
             MAIL_DEFAULT_SENDER_NAME="AirSense Notifications",
         )
         response = MagicMock(status=201)
+        response.read.return_value = b'{"messageId": "test-message-id"}'
         response.__enter__.return_value = response
         with self.app.app_context():
             with patch(

@@ -103,7 +103,7 @@ This route inventory is derived from the route decorators in `app/routers/`; it 
 
 ## Payload and operational details
 
-Reading validation accepts a room, metric, numeric value, unit, and optional timezone-aware ISO-8601 `measured_at`; the default metric is CO2. Metric-specific aliases and supported units are normalized by application code. Device reading timestamp age/future checks are configurable. Dataset replay requires a timestamp column, is limited by configuration to 16 MB and at most 1,000 imported rows, and uses `source=dataset`.
+Reading validation accepts a room, metric, numeric value, unit, and optional timezone-aware ISO-8601 `measured_at`; the default metric is CO2. Metric-specific aliases and supported units are normalized by application code. Device reading timestamp age/future checks are configurable. Dataset replay requires a timestamp column, accepts files up to 50 MB, defaults to 250 rows, and allows up to 10,000 rows by default (configurable between 1 and 10,000), with a 50,000 supported-reading cap across all measurement columns. Responses report if additional rows were left unprocessed. Imported readings use `source=dataset`.
 
 Provisioning and key rotation responses contain a one-time secret and should be handled as credentials. The public route list does not include every form alias or every JSON field; use the corresponding router implementation and tests when integrating a client.
 

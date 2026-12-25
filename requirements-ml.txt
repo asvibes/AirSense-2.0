@@ -1,0 +1,6 @@
+# Needed only to train forecasting models
+-r requirements.txt
+numpy>=1.26,<3
+scikit-learn>=1.4,<2
+xgboost>=2.0,<4
+statsmodels>=0.14,<0.15

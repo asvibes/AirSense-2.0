@@ -119,3 +119,12 @@ def outsider(app):
     with client.session_transaction() as session:
         token = session["csrf_token"]
     return AuthenticatedUser(client, token, response.get_json()["user"]["id"], response.get_json()["home"]["id"])
+
+
+def test_reading_is_not_passed_off_as_forecast(owner, room, ollama):
+    add_reading(owner, room, value=640)
+    ollama["reply"] = "The forecast is 640 ppm."
+    response = ask(owner).get_json()
+    assert response["forecast_status"].startswith("No validated forecast")
+    assert "640" not in ollama["sent"][0]
+    assert "withheld" in response["answer"]

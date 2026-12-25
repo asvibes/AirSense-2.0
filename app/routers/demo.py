@@ -1,6 +1,6 @@
 import csv
 from datetime import datetime, timezone
-from io import StringIO
+from io import BufferedReader, RawIOBase, SEEK_END, SEEK_SET, TextIOWrapper
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import select
@@ -19,6 +19,28 @@ from app.timestamps import format_utc
 
 
 demo = Blueprint("demo", __name__)
+
+
+class _SeekableUploadStream(RawIOBase):
+    def __init__(self, stream):
+        self._stream = stream
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def readinto(self, buffer):
+        data = self._stream.read(len(buffer))
+        buffer[: len(data)] = data
+        return len(data)
+
+    def seek(self, offset, whence=SEEK_SET):
+        return self._stream.seek(offset, whence)
+
+    def tell(self):
+        return self._stream.tell()
 
 
 @demo.post("/api/homes/<home_id>/demo/readings")
@@ -112,23 +134,37 @@ def submit_dalton_replay(home_id: str):
 
     try:
         raw_limit = payload.get("limit", "250")
+        max_rows = current_app.config["MAX_DEMO_REPLAY_ROWS"]
         if isinstance(raw_limit, bool):
-            raise ValueError("limit must be a whole number between 1 and 1000.")
+            raise ValueError(
+                f"limit must be a whole number between 1 and {max_rows}."
+            )
         limit = int(raw_limit)
-        if str(raw_limit).strip() != str(limit) or not 1 <= limit <= 1000:
-            raise ValueError("limit must be a whole number between 1 and 1000.")
+        if str(raw_limit).strip() != str(limit) or not 1 <= limit <= max_rows:
+            raise ValueError(
+                f"limit must be a whole number between 1 and {max_rows}."
+            )
 
-        csv_bytes = csv_file.read(current_app.config["MAX_CSV_UPLOAD_BYTES"] + 1)
-        if len(csv_bytes) > current_app.config["MAX_CSV_UPLOAD_BYTES"]:
-            raise ValueError("Replay files must be 16 MB or smaller.")
-        csv_content = csv_bytes.decode("utf-8-sig")
-        csv_headers = next(csv.reader(StringIO(csv_content)), [])
-        dataset = parse_environmental_csv(
-            StringIO(csv_content),
-            room_name=room.name,
-            limit=limit,
-            valid_only=True,
-        )
+        csv_file.stream.seek(0, SEEK_END)
+        csv_size = csv_file.stream.tell()
+        csv_file.stream.seek(0)
+        if csv_size > current_app.config["MAX_CSV_UPLOAD_BYTES"]:
+            raise ValueError("Replay files must be 50 MB or smaller.")
+
+        with TextIOWrapper(
+            BufferedReader(_SeekableUploadStream(csv_file.stream)),
+            encoding="utf-8-sig",
+            newline="",
+        ) as csv_content:
+            csv_headers = next(csv.reader(csv_content), [])
+            csv_content.seek(0)
+            dataset = parse_environmental_csv(
+                csv_content,
+                room_name=room.name,
+                limit=limit,
+                valid_only=True,
+                max_readings=current_app.config["MAX_DEMO_REPLAY_READINGS"],
+            )
     except (OSError, TypeError, UnicodeDecodeError, ValueError, csv.Error) as error:
         return jsonify(error=str(error)), 400
 
@@ -196,6 +232,7 @@ def submit_dalton_replay(home_id: str):
             unsupported_columns=dataset["unsupported_columns"],
             duplicate_readings=duplicate_readings,
             rows_seen=dataset["rows_seen"],
+            rows_truncated=dataset["rows_truncated"],
             rows_skipped=dataset["rows_skipped"] + existing_duplicates_skipped,
             timestamps_shifted=shift_timestamps,
             room_id=room.id,
@@ -257,6 +294,7 @@ def submit_dalton_replay(home_id: str):
             "unsupported_columns": dataset["unsupported_columns"],
             "duplicate_readings": duplicate_readings,
             "rows_seen": dataset["rows_seen"],
+            "rows_truncated": dataset["rows_truncated"],
             "rows_skipped": dataset["rows_skipped"] + existing_duplicates_skipped,
             "timestamps_shifted": shift_timestamps,
             "room_id": room.id,

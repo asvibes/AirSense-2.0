@@ -1,0 +1,12 @@
+# Allow only what the image needs
+*
+!requirements.txt
+!requirements-ml.txt
+!alembic.ini
+!app
+!migrations
+**/__pycache__
+**/*.py[cod]
+**/.env*
+**/*.sqlite*
+**/*.db

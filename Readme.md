@@ -101,7 +101,7 @@ AirSense lets a household owner create a home, add rooms, pair sensors and watch
 - Separate offline training command
 
 **Demo lab**
-- Simulated readings and replay of up to 1,000 CSV rows
+- Simulated readings and replay of up to 10,000 CSV rows by default (configurable)
 
 </td>
 </tr>
@@ -257,7 +257,7 @@ Invitation links are single-use and expire after 24 hours. Email delivery is con
 
 Room photos are stored outside Flask's public static directory under `instance\private_uploads` by default. Set `PRIVATE_UPLOAD_FOLDER` (or `AIRSENSE_PRIVATE_UPLOAD_FOLDER`) to a private persistent directory in deployments where the application filesystem is ephemeral. Photo routes verify home membership and that the room belongs to the requested home.
 
-DALTON source data is not bundled. In the Demo Lab, upload a CSV (up to 16 MB) with one timestamp column (`ts`, `timestamp`, `datetime`, or similar) and any supported measurement columns; CO₂ is optional. Common aliases and explicit units are recognized and converted only when the conversion is defined. The documented DALTON headers and units are applied only to files matching the DALTON schema; other unitless or ambiguous columns are reported for review and not imported. The app imports up to 1,000 rows per replay, skips duplicate metric/timestamp pairs, and reports skipped duplicates. Original timestamps are kept by default; optional shifting moves the newest sample to the present while retaining sample spacing. Historical dataset readings are stored for dashboard, History, Analytics, and Predictions, but do not produce active alerts. See [DALTON replay notes](docs/dalton-notes.md).
+DALTON source data is not bundled. In the Demo Lab, upload a CSV (up to 50 MB) with one timestamp column (`ts`, `timestamp`, `datetime`, or similar) and any supported measurement columns; CO₂ is optional. Common aliases and explicit units are recognized and converted only when the conversion is defined. The documented DALTON headers and units are applied only to files matching the DALTON schema; other unitless or ambiguous columns are reported for review and not imported. The app imports up to 10,000 rows per replay by default (configurable with `AIRSENSE_MAX_DEMO_REPLAY_ROWS` from 1 to 10,000), with a hard limit of 50,000 supported readings per import to bound ingestion work. Duplicate metric/timestamp pairs are skipped and reported. Replays retain the 250-row default unless a different row limit is selected; the response and Demo Lab status indicate when a file has additional rows beyond the selected limit. Original timestamps are kept by default; optional shifting moves the newest sample to the present while retaining sample spacing. Historical dataset readings are stored for dashboard, History, Analytics, and Predictions, but do not produce active alerts. Deployments with an external reverse proxy must also allow request bodies of at least 51 MiB to accommodate the 50 MiB CSV and multipart form overhead. See [DALTON replay notes](docs/dalton-notes.md).
 
 ## API Overview
 

@@ -26,6 +26,7 @@ class AirSenseTestCase(unittest.TestCase):
             }
         )
         brevo_response = MagicMock(status=201)
+        brevo_response.read.return_value = b'{"messageId": "test-message-id"}'
         brevo_response.__enter__.return_value = brevo_response
         self._brevo_urlopen_patch = patch(
             "app.services.email.urllib.request.urlopen",

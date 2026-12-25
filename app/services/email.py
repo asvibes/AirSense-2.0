@@ -24,50 +24,61 @@ def send_transactional_email(
     api_key = current_app.config.get("BREVO_API_KEY", "")
     sender = current_app.config.get("MAIL_DEFAULT_SENDER", "")
     sender_name = current_app.config.get("MAIL_DEFAULT_SENDER_NAME", "")
+
     if not api_key.strip() or not sender.strip() or not sender_name.strip():
-        _logger.warning("Transactional email delivery unavailable: sender configuration is incomplete")
+        _logger.warning(
+            "Transactional email delivery unavailable: sender configuration is incomplete"
+        )
         raise EmailDeliveryError(
             "Email delivery requires a Brevo API key and verified sender configuration."
         )
-    payload = json.dumps(
-        {
-            "sender": {
-                "name": current_app.config["MAIL_DEFAULT_SENDER_NAME"],
-                "email": sender,
-            },
-            "to": [{"email": recipient}],
-            "subject": subject,
-            "htmlContent": html_content,
-        }
-    ).encode("utf-8")
+
+    payload = json.dumps({
+        "sender": {"name": sender_name, "email": sender},
+        "to": [{"email": recipient}],
+        "subject": subject,
+        "htmlContent": html_content,
+    }).encode("utf-8")
+
     request = urllib.request.Request(
         "https://api.brevo.com/v3/smtp/email",
         data=payload,
-        headers={"accept": "application/json", "api-key": api_key, "content-type": "application/json"},
+        headers={
+            "accept": "application/json",
+            "api-key": api_key,
+            "content-type": "application/json",
+        },
         method="POST",
     )
+
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
-            if response.status < 200 or response.status >= 300:
-                _logger.warning(
-                    "Transactional email provider rejected the message with status %s",
-                    response.status,
-                )
-                raise EmailDeliveryError("Email provider rejected the message.")
             response_body = response.read()
-            try:
-                provider_result = json.loads(response_body) if response_body else {}
-            except (TypeError, ValueError):
-                provider_result = {}
+            provider_result = json.loads(response_body) if response_body else {}
             message_id = provider_result.get("messageId")
-            if message_id:
-                _logger.info("Transactional email accepted by provider: message_id=%s", message_id)
-            else:
-                _logger.info("Transactional email accepted by provider without a message id")
-    except (urllib.error.HTTPError, urllib.error.URLError, OSError, TimeoutError) as error:
-        _logger.warning("Transactional email delivery failed: %s", type(error).__name__)
-        raise EmailDeliveryError("Email delivery failed. Please try again later.") from error
 
+            if message_id:
+                _logger.info(
+                    "Transactional email accepted: message_id=%s",
+                    message_id,
+                )
+            else:
+                _logger.info("Transactional email accepted by provider")
+
+    except urllib.error.HTTPError as error:
+        _logger.warning("Brevo rejected email: HTTP %s", error.code)
+        raise EmailDeliveryError(
+            "Email delivery failed. Please try again later."
+        ) from error
+
+    except (urllib.error.URLError, OSError, TimeoutError) as error:
+        _logger.warning(
+            "Transactional email delivery failed: %s",
+            type(error).__name__,
+        )
+        raise EmailDeliveryError(
+            "Email delivery failed. Please try again later."
+        ) from error
 
 def send_otp_email(
     *,

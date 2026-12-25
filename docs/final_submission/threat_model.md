@@ -299,7 +299,7 @@ No threat is rated **High**. The weaknesses confirmed in this review need either
 
 #### T-14 Malformed, extreme, stale or duplicate readings
 - **Scenario.** Non-numeric, infinite, negative, unit-confused or future-dated values; request floods of duplicates.
-- **Existing controls.** `validate_reading` and unit normalisation `[code]`; per-metric plausible ranges for recognised metrics `[code]`; atomic processing with rollback `[code]`; unique reading key and unique open-alert index `[code][test]`; dataset replay ≤ 1,000 rows and duplicates skipped `[code]`.
+- **Existing controls.** `validate_reading` and unit normalisation `[code]`; per-metric plausible ranges for recognised metrics `[code]`; atomic processing with rollback `[code]`; unique reading key and unique open-alert index `[code][test]`; dataset replay is bounded to 10,000 rows by default (configurable between 1 and 10,000) and skips duplicates `[code]`.
 - **Residual.** **Low.** Custom (unrecognised) metrics have no upper plausibility bound.
 
 #### T-15 Unauthenticated write amplification and unbounded table growth
@@ -313,9 +313,9 @@ No threat is rated **High**. The weaknesses confirmed in this review need either
 
 #### T-16 Malicious or oversized CSV replay upload
 - **Scenario.** An owner (any registered user, via their own home) uploads a large or crafted CSV.
-- **Existing controls.** Owner-only; `.csv/.txt` extension and MIME allowlist; 16 MB file cap (17 MB request cap); 1,000-row cap; cell/unit/timestamp validation; duplicate skipping; all-or-nothing transaction; 10 replays per 15 minutes per home and user `[code]`.
-- **Residual.** **Medium.** Up to 16 MB is read, decoded and parsed in memory per request on 2 synchronous workers `[inferred]`; because every user owns a home, the per-home limit is multiplied by creating accounts/homes. Uploaded headers can create custom global metrics (T-12).
-- **Recommendation.** Stream-parse with a byte limit before decoding; add a global/IP limit; lower the file cap.
+- **Existing controls.** Owner-only; `.csv/.txt` extension and MIME allowlist; 50 MiB file cap (51 MiB request cap); 10,000-row default cap (configurable between 1 and 10,000); 50,000-reading cap; stream-based CSV parsing; cell/unit/timestamp validation; duplicate skipping; all-or-nothing transaction; 10 replays per 15 minutes per home and user `[code]`.
+- **Residual.** **Medium.** Parsed readings and ingestion results remain in memory and in one atomic transaction, bounded by the 50,000-reading cap; because every user owns a home, the per-home limit is multiplied by creating accounts/homes. Uploaded headers can create custom global metrics (T-12).
+- **Recommendation.** Add a global/IP rate limit and monitor import memory and transaction duration at the configured maximum.
 
 #### T-17 Spreadsheet formula injection through exports
 - **Existing controls.** `safe_csv_cell` strips control characters and prefixes `'` when the first significant character is `= + - @`; applied to every text cell of the CSV export `[code][test]` (`tests/test_csv_exports.py`). The PDF writer escapes `( ) \` and non-ASCII `[code]`.

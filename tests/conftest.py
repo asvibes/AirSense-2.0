@@ -25,7 +25,7 @@ def app(tmp_path, tmp_path_factory):
             "DATABASE_URL": f"sqlite:///{database.as_posix()}",
             "AUTO_CREATE_SCHEMA": True,
             "PRIVATE_UPLOAD_FOLDER": str(tmp_path_factory.mktemp("u")),
-            "MAX_CONTENT_LENGTH": 17 * 1024 * 1024,
+            "MAX_CONTENT_LENGTH": 51 * 1024 * 1024,
         }
     )
     yield application
