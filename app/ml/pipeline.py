@@ -208,10 +208,12 @@ def saved_result(candidate, minutes, now):
     if not entry["passed"]:
         return {**info, "available": False,
                 "reason": "No model passed validation for this horizon."}
-    cutoff = format_utc(normalize_utc(now))
     upcoming = [p for p in entry["forecast"]
                 if datetime.fromisoformat(p["measured_at"].replace("Z", "+00:00")) > normalize_utc(now)]
     if not upcoming:
+        first = datetime.fromisoformat(entry["forecast"][0]["measured_at"].replace("Z", "+00:00"))
+        data_end = first - timedelta(seconds=candidate["step_seconds"])
         return {**info, "available": False, "reason":
-                f"The saved forecast expired before {cutoff}. Run the training command again."}
+                f"The saved forecast has expired. Its data ends at {data_end:%d %b %Y, %H:%M} UTC. "
+                "Add newer sensor readings, then run the training command again."}
     return {**info, "available": True, "horizon_seconds": minutes * 60, "forecast": upcoming}

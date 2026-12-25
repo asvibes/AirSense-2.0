@@ -67,7 +67,9 @@ def test_saved_forecast_served_expired_and_isolated(owner, outsider, room, monke
     saved.update(home_id=owner.home_id, room_id=room["id"], sensor_id=sensor_id, metric="CO2")
     monkeypatch.setattr(history, "load_saved_models", lambda path: [saved])
     url = f"/api/homes/{owner.home_id}/predictions?metric=CO2&horizon_minutes=15"
-    assert "expired" in owner.client.get(url).get_json()["reason"]
+    reason = owner.client.get(url).get_json()["reason"]
+    assert "expired" in reason
+    assert "newer sensor readings" in reason
     soon = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
     saved["horizons"]["15"]["forecast"][0]["measured_at"] = soon
     body = owner.client.get(url).get_json()
