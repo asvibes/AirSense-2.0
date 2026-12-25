@@ -468,7 +468,7 @@ def _validated_sensor(home_id: str, room_id: str | None, sensor_id: str | None):
         )
         if sensor is None or (room_id and sensor.room_id != room_id):
             raise ValueError("sensor_id was not found for the selected household and room.")
-    return sensor_id
+    return sensor_id or None
 
 
 def _query(
